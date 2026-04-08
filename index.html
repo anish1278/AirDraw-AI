@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AirDraw AI ULTRA</title>
+
+<style>
+body {
+  margin: 0;
+  overflow: hidden;
+  background: black;
+  font-family: Arial;
+}
+
+video {
+  position: absolute;
+  width: 100vw;
+  height: 100vh;
+  object-fit: cover;
+  transform: scaleX(-1);
+  opacity: 0.25;
+}
+
+canvas {
+  position: absolute;
+}
+
+.controls {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 10;
+}
+
+button {
+  margin: 5px;
+  padding: 10px;
+  border: none;
+  cursor: pointer;
+  border-radius: 5px;
+  font-weight: bold;
+}
+</style>
+</head>
+
+<body>
+
+<video id="video" autoplay playsinline></video>
+<canvas id="canvas"></canvas>
+
+<div class="controls">
+  <button onclick="clearCanvas()">Erase</button>
+  <button onclick="saveImage()">Save</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+window.addEventListener("resize", () => {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+
+let lastX = null;
+let lastY = null;
+
+// Dynamic color changing
+let colors = ["gold", "cyan", "red", "lime"];
+let colorIndex = 0;
+
+function clearCanvas(){
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function saveImage(){
+  const link = document.createElement('a');
+  link.download = 'airdraw.png';
+  link.href = canvas.toDataURL();
+  link.click();
+}
+
+// ✨ Neon Draw
+function draw(x, y){
+  if(lastX == null){
+    lastX = x;
+    lastY = y;
+  }
+
+  ctx.lineWidth = 6;
+  ctx.lineCap = "round";
+
+  ctx.shadowBlur = 30;
+  ctx.shadowColor = colors[colorIndex];
+  ctx.strokeStyle = colors[colorIndex];
+
+  ctx.beginPath();
+  ctx.moveTo(lastX, lastY);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+
+  lastX = x;
+  lastY = y;
+}
+
+// 🤏 Pinch detection (thumb + index)
+function isPinching(landmarks){
+  const dx = landmarks[4].x - landmarks[8].x;
+  const dy = landmarks[4].y - landmarks[8].y;
+  return Math.sqrt(dx*dx + dy*dy) < 0.05;
+}
+
+// ✋ Index finger up
+function isDrawing(landmarks){
+  return landmarks[8].y < landmarks[6].y;
+}
+
+const hands = new Hands({
+  locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+});
+
+hands.setOptions({
+  maxNumHands: 1,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.7,
+  minTrackingConfidence: 0.7
+});
+
+hands.onResults(results => {
+  if(results.multiHandLandmarks.length > 0){
+    const landmarks = results.multiHandLandmarks[0];
+
+    const x = (1 - landmarks[8].x) * canvas.width;
+    const y = landmarks[8].y * canvas.height;
+
+    if(isPinching(landmarks)){
+      clearCanvas(); // 🤏 pinch = erase
+      lastX = null;
+      lastY = null;
+      return;
+    }
+
+    if(isDrawing(landmarks)){
+      draw(x, y);
+    } else {
+      lastX = null;
+      lastY = null;
+    }
+
+    // Change color when 2 fingers up
+    if(landmarks[12].y < landmarks[10].y){
+      colorIndex = (colorIndex + 1) % colors.length;
+    }
+
+  } else {
+    lastX = null;
+    lastY = null;
+  }
+});
+
+const camera = new Camera(video, {
+  onFrame: async () => {
+    await hands.send({image: video});
+  },
+  width: 1280,
+  height: 720
+});
+
+camera.start();
+</script>
+
+</body>
+</html>
